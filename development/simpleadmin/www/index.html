@@ -545,6 +545,7 @@
 <option value="ETH">ETH</option>
 <option value="USB">USB (ECM/RNDIS)</option>
 </select>
+<input id="ipPassMacInput" class="form-control" placeholder="绑定 MAC（留空为通配 FF:FF:FF:FF:FF:FF）" aria-label="绑定 MAC" type="text" autocomplete="off" spellcheck="false" v-model.trim="ipPassMac"/>
 <button :disabled="isLoading" @click="ipPassThroughEnable()" class="btn btn-primary" type="button" v-show="ipPassStatus === false">启用</button>
 <button :disabled="isLoading" @click="ipPassThroughDisable()" class="btn btn-danger" type="button" v-show="ipPassStatus === true">禁用</button>
 </div></div>

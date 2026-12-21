@@ -20,6 +20,7 @@ function simpleSettings() {
         newTTL: null,
         ipPassMode: "未指定",
         ipPassStatus: false,
+        ipPassMac: "",
         usbNetMode: "未指定",
         currentUsbNetMode: "未知",
         imei: "-",
@@ -404,7 +405,12 @@ function simpleSettings() {
             this.setNetworkMessage(this.t("请选择 IP 透传模式"), true);
             return;
           }
-          await this.runNetworkAction({ action: 'ip_passthrough', enabled: '1', mode: this.ipPassMode });
+          const mac = String(this.ipPassMac || '').trim();
+          if (mac && !/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac)) {
+            this.setNetworkMessage(this.t("请输入有效的 MAC 地址（XX:XX:XX:XX:XX:XX），留空为通配"), true);
+            return;
+          }
+          await this.runNetworkAction({ action: 'ip_passthrough', enabled: '1', mode: this.ipPassMode, mac: mac.toUpperCase() });
         },
 
         ipPassThroughDisable() {

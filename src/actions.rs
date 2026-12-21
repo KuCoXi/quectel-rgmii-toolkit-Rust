@@ -242,6 +242,23 @@ pub fn network(p: &Params) -> Result<String> {
         _ => bail!("unsupported action"),
     })
 }
+/// Bound MAC for IP passthrough; empty means the wildcard. Strict XX:XX:... hex,
+/// normalized to uppercase so the AT command is canonical.
+fn passthrough_mac(raw: &str) -> Result<String> {
+    let mac = raw.trim();
+    if mac.is_empty() {
+        return Ok("FF:FF:FF:FF:FF:FF".into());
+    }
+    let parts: Vec<&str> = mac.split(':').collect();
+    if parts.len() != 6
+        || parts
+            .iter()
+            .any(|part| part.len() != 2 || !part.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        bail!("invalid passthrough mac")
+    }
+    Ok(mac.to_ascii_uppercase())
+}
 pub fn settings(p: &Params) -> Result<Vec<String>> {
     let action = p.get("action");
     if action == "ip_passthrough" && !p.flag("enabled", true) {
@@ -269,7 +286,8 @@ pub fn settings(p: &Params) -> Result<Vec<String>> {
                 "USB" => 3,
                 _ => bail!("invalid passthrough mode"),
             };
-            format!("AT+QMAP=\"MPDN_RULE\",0,1,0,{code},1,\"FF:FF:FF:FF:FF:FF\"")
+            let mac = passthrough_mac(p.get("mac"))?;
+            format!("AT+QMAP=\"MPDN_RULE\",0,1,0,{code},1,\"{mac}\"")
         }
         "dns_proxy" => {
             let family = p.get("family");
@@ -372,6 +390,40 @@ mod tests {
         ] {
             let p = Params::parse(&format!("action=lock_scanned_cells&{query}"), "").unwrap();
             assert_eq!(network(&p).is_ok(), ok, "{query}");
+        }
+    }
+    #[test]
+    fn passthrough_mac_binding() {
+        let cmd = |q: &str| settings(&Params::parse(q, "").unwrap());
+        // Empty/absent MAC keeps the wildcard (existing contract).
+        assert_eq!(
+            cmd("action=ip_passthrough&mode=USB&enabled=1").unwrap(),
+            vec!["AT+QMAP=\"MPDN_RULE\",0,1,0,3,1,\"FF:FF:FF:FF:FF:FF\""]
+        );
+        assert_eq!(
+            cmd("action=ip_passthrough&mode=USB&enabled=1&mac=").unwrap(),
+            vec!["AT+QMAP=\"MPDN_RULE\",0,1,0,3,1,\"FF:FF:FF:FF:FF:FF\""]
+        );
+        // Bound MAC, lowercase input normalized to uppercase.
+        assert_eq!(
+            cmd("action=ip_passthrough&mode=USB&enabled=1&mac=72%3A37%3A1c%3A94%3A29%3Ae7")
+                .unwrap(),
+            vec!["AT+QMAP=\"MPDN_RULE\",0,1,0,3,1,\"72:37:1C:94:29:E7\""]
+        );
+        assert_eq!(
+            cmd("action=ip_passthrough&mode=ETH&enabled=1&mac=AA%3ABB%3ACC%3ADD%3AEE%3AFF")
+                .unwrap(),
+            vec!["AT+QMAP=\"MPDN_RULE\",0,1,0,1,1,\"AA:BB:CC:DD:EE:FF\""]
+        );
+        for bad in [
+            "action=ip_passthrough&mode=USB&enabled=1&mac=72-37-1C-94-29-E7",
+            "action=ip_passthrough&mode=USB&enabled=1&mac=72%3A37%3A1C%3A94%3A29",
+            "action=ip_passthrough&mode=USB&enabled=1&mac=72%3A37%3A1C%3A94%3A29%3AE7%3A00",
+            "action=ip_passthrough&mode=USB&enabled=1&mac=ZZ%3A37%3A1C%3A94%3A29%3AE7",
+            "action=ip_passthrough&mode=USB&enabled=1&mac=7%3A37%3A1C%3A94%3A29%3AE7",
+            "action=ip_passthrough&mode=USB&enabled=1&mac=72%3A37%3A1C%3A94%3A29%3AE7%22%3B%2BCFUN%3D0",
+        ] {
+            assert!(cmd(bad).is_err(), "{bad}");
         }
     }
     #[test]
